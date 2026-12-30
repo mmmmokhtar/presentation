@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Private presentation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#1b1512;color:#fff;font:16px/1.5 system-ui,sans-serif}
+[hidden]{display:none!important}form{width:min(100%,340px);display:grid;gap:14px}h1{margin:0;font-weight:400;font-size:30px;line-height:1.15}label{color:#cfc5ba}
+input,button{height:50px;border-radius:25px;font:inherit;border:1px solid #6b6058;padding:0 20px;width:100%}input{background:#29211d;color:#fff}button{background:#fff;color:#1b1512;border-color:#fff;font-weight:600;cursor:pointer}button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:2px solid #e8b98a;outline-offset:3px}p{margin:0;min-height:1.5em;color:#f0b9a0}
+</style></head><body>
+<form><h1>Private presentation</h1><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required autofocus><button>Open</button><p role="alert"></p></form>
+<script>
+const form = document.querySelector('form'), say = document.querySelector('p'), button = document.querySelector('button'), text = new TextEncoder();
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const store = keys => new Promise((ok, no) => { const r = indexedDB.open('lock', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onerror = () => no(r.error);
+  r.onsuccess = () => { const t = r.result.transaction('k', 'readwrite'); t.objectStore('k').put(keys, 'keys'); t.oncomplete = () => { r.result.close(); ok(); }; t.onerror = () => no(t.error); }; });
+form.onsubmit = async e => {
+  e.preventDefault(); say.textContent = ''; button.disabled = true;
+  try {
+    if (!navigator.serviceWorker || !crypto.subtle) throw Error('This browser cannot open the page. Use a normal (not private) window of Chrome, Edge or Safari.');
+    const k = await (await fetch('k.json', {cache: 'no-cache'})).json(), base = await crypto.subtle.importKey('raw', text.encode(document.querySelector('#pw').value.trim()), 'PBKDF2', false, ['deriveBits']);
+    const raw = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: bytes(k.salt), iterations: k.rounds}, base, 512);
+    const mac = await crypto.subtle.importKey('raw', raw.slice(32), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign', 'verify']);
+    if (!await crypto.subtle.verify('HMAC', mac, bytes(k.check), text.encode('open'))) throw Error('Wrong password. Try again.');
+    await store({mac, enc: await crypto.subtle.importKey('raw', raw.slice(0, 32), 'AES-CBC', false, ['decrypt'])});
+    await navigator.serviceWorker.register('sw.js'); const reg = await navigator.serviceWorker.ready; reg.active.postMessage('fresh');
+    location.replace('v/');
+  } catch (err) { form.hidden = false; say.textContent = err.message; button.disabled = false; }
+};
+// a full link carries the key after #k= (browsers never send that part to the server), so the visitor types nothing
+const key = new URLSearchParams(location.hash.slice(1)).get('k');
+if (key) { form.hidden = true; document.querySelector('#pw').value = key; form.requestSubmit(); }
+</script></body></html>
